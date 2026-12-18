@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TokoAPI — API toko + etalase demo</title>
+<meta name="description" content="REST API toko: akun, produk, keranjang, checkout, pembayaran Tripay Sandbox. Coba etalase demonya di /toko/.">
+<link rel="stylesheet" href="/static/docs.css?v=4">
+</head>
+<body>
+<div class="announce"><span class="dot" aria-hidden="true"></span>Demo API · Pembayaran Tripay Sandbox — tanpa uang sungguhan</div>
+<header class="top">
+  <div class="wrap hero">
+    <div class="hero-copy">
+      <p class="kicker">REST API · Flask + SQLite</p>
+      <h1>TokoAPI.<br><em>Toko utuh, satu API.</em></h1>
+      <p class="lede">Akun, katalog, keranjang, checkout, pembayaran, lacak pesanan — semua harga rupiah, stok dikunci nyata 30 menit.</p>
+      <div class="cta-row">
+        <a class="cta" href="/toko/">Buka toko demo <span aria-hidden="true">→</span></a>
+        <a class="cta ghost" href="#endpoint">Lihat endpoint</a>
+      </div>
+      <p class="sim">Tripay Sandbox — tanpa uang sungguhan. Production hanya bila <code>TRIPAY_IS_PRODUCTION=true</code>.</p>
+    </div>
+    <div class="hero-panel" aria-hidden="true">
+      <div class="hp-head"><span></span><span></span><span></span><b>tokoapi.meyzel.my.id</b></div>
+      <pre class="hp-code"><code><i>POST</i> /api/checkout
+<i>→</i> pesanan #1 · stok terkunci 30 mnt
+
+<i>POST</i> /api/orders/1/pay  {"method":"QRIS2"}
+<i>→</i> instruksi bayar Tripay Sandbox
+
+<i>GET</i>  /api/orders/1/payment-status
+<i>→</i> {"status":"dibayar"}</code></pre>
+      <div class="hp-stats"><div><strong>30 mnt</strong><span>kunci stok</span></div><div><strong>10</strong><span>metode bayar</span></div><div><strong>HMAC</strong><span>webhook aman</span></div></div>
+    </div>
+  </div>
+  <div class="wrap">
+    <ol class="flow" aria-label="Alur memakai API">
+      <li><b>1</b><span>Daftar</span></li>
+      <li><b>2</b><span>Login</span></li>
+      <li><b>3</b><span>Keranjang</span></li>
+      <li><b>4</b><span>Checkout</span></li>
+      <li><b>5</b><span>Bayar</span></li>
+    </ol>
+  </div>
+</header>
+<main class="wrap">
+  <section class="card">
+    <h2>Cara cepat mencoba</h2>
+    <ol class="steps">
+      <li>Daftar, lalu login dan salin <code>access_token</code>.</li>
+      <li>Kirim token sebagai header
+        <code>Authorization: Bearer &lt;token&gt;</code>.</li>
+      <li>Buat produk (admin), isi keranjang, checkout, lalu bayar via Tripay.</li>
+    </ol>
+    <pre tabindex="0"><code>curl -X POST /api/auth/register -H 'Content-Type: application/json' \
+  -d '{"email":"user@toko.local","password":"UserKuat123","name":"User"}'</code></pre>
+  </section>
+
+  <section class="card">
+    <h2>Konfigurasi</h2>
+    <p>Bagian ini hanya untuk pengelola atau developer yang menjalankan
+      servernya sendiri. Pembeli tidak perlu menyiapkan apa pun.</p>
+    <h3>Kredensial Tripay</h3>
+    <ul>
+      <li><code>TRIPAY_MERCHANT_CODE</code>, <code>TRIPAY_API_KEY</code>,
+        <code>TRIPAY_PRIVATE_KEY</code> — dari dashboard Tripay
+        (Sandbox: API &amp; Integrasi &gt; Simulator &gt; Merchant
+        &gt; Detail). <strong>API key dan private key RAHASIA</strong> —
+        jangan ditulis di dokumentasi, kode, atau repositori. Tanpa
+        ketiganya, endpoint pay, payment-status, dan webhook menjawab
+        503.</li>
+      <li><code>TRIPAY_IS_PRODUCTION</code> — <code>false</code> =
+        Sandbox (<code>https://tripay.co.id/api-sandbox</code>),
+        <code>true</code> = Production
+        (<code>https://tripay.co.id/api</code>).</li>
+      <li>Callback URL (dikirim di tiap transaksi; URL default merchant
+        bisa diisi sama di dashboard Tripay):
+        <code>https://tokoapi.meyzel.my.id/api/webhooks/tripay</code></li>
+    </ul>
+    <h3>Webhook &amp; signature</h3>
+    <ul>
+      <li>Signature create:
+        <code>HMAC-SHA256(merchant_code + merchant_ref + amount,
+        private_key)</code>.</li>
+      <li><code>merchant_ref</code> ke Tripay berformat
+        <code>TOKO-&lt;id pesanan&gt;-&lt;unix timestamp&gt;</code> — unik
+        tiap percobaan bayar, segmen tengah memetakan kembali ke pesanan.</li>
+      <li>Verifikasi webhook: header
+        <code>X-Callback-Signature = HMAC-SHA256(raw JSON body,
+        private_key)</code> (body mentah apa adanya) dan header
+        <code>X-Callback-Event</code> harus <code>payment_status</code>;
+        <code>total_amount</code> harus sama persis dengan total pesanan
+        + <code>fee_customer</code>, kalau tidak ditolak. Webhook
+        dibalas <code>{"success": true}</code> (Tripay mengulang tiap
+        2 menit, maks 3x, bila respons bukan itu).</li>
+    </ul>
+  </section>
+
+  <section class="card" id="endpoint">
+    <h2>Endpoint</h2>
+    <h3>Autentikasi &amp; akun</h3>
+    <ul class="eps">
+      <li><span class="m get">GET</span><code>/api/health</code><span class="who">Publik</span><span class="desc">Cek layanan hidup</span></li>
+      <li><span class="m post">POST</span><code>/api/auth/register</code><span class="who">Publik</span><span class="desc">Daftar akun user</span></li>
+      <li><span class="m post">POST</span><code>/api/auth/login</code><span class="who">Publik</span><span class="desc">Login, dapat access + refresh token</span></li>
+      <li><span class="m post">POST</span><code>/api/auth/refresh</code><span class="who">Publik</span><span class="desc">Access token baru dari refresh token</span></li>
+      <li><span class="m post">POST</span><code>/api/auth/logout</code><span class="who">Publik</span><span class="desc">Logout, cabut refresh token (body: refresh_token)</span></li>
+      <li><span class="m get">GET</span><code>/api/me</code><span class="who">Login</span><span class="desc">Profil pengguna saat ini</span></li>
+    </ul>
+    <h3>Produk</h3>
+    <ul class="eps">
+      <li><span class="m get">GET</span><code>/api/products?q=&amp;category=&amp;min_price=&amp;max_price=&amp;page=&amp;per_page=</code><span class="who">Publik</span><span class="desc">Cari, saring, dan halaman produk</span></li>
+      <li><span class="m get">GET</span><code>/api/products/&lt;id&gt;</code><span class="who">Publik</span><span class="desc">Detail satu produk</span></li>
+      <li><span class="m post">POST</span><code>/api/products</code><span class="who">Admin</span><span class="desc">Tambah produk</span></li>
+      <li><span class="m put">PUT</span><code>/api/products/&lt;id&gt;</code><span class="who">Admin</span><span class="desc">Ubah produk</span></li>
+      <li><span class="m del">DELETE</span><code>/api/products/&lt;id&gt;</code><span class="who">Admin</span><span class="desc">Hapus produk</span></li>
+    </ul>
+    <h3>Keranjang</h3>
+    <ul class="eps">
+      <li><span class="m get">GET</span><code>/api/cart</code><span class="who">Login</span><span class="desc">Lihat keranjang</span></li>
+      <li><span class="m post">POST</span><code>/api/cart</code><span class="who">Login</span><span class="desc">Tambah ke keranjang</span></li>
+      <li><span class="m put">PUT</span><code>/api/cart/&lt;product_id&gt;</code><span class="who">Login</span><span class="desc">Ubah jumlah</span></li>
+      <li><span class="m del">DELETE</span><code>/api/cart/&lt;product_id&gt;</code><span class="who">Login</span><span class="desc">Hapus dari keranjang</span></li>
+    </ul>
+    <h3>Pesanan &amp; pembayaran</h3>
+    <ul class="eps">
+      <li><span class="m post">POST</span><code>/api/checkout</code><span class="who">Login</span><span class="desc">Buat pesanan, kunci stok 30 menit</span></li>
+      <li><span class="m get">GET</span><code>/api/orders</code><span class="who">Login</span><span class="desc">Pesanan saya</span></li>
+      <li><span class="m get">GET</span><code>/api/orders/&lt;id&gt;</code><span class="who">Login</span><span class="desc">Detail pesanan</span></li>
+      <li><span class="m post">POST</span><code>/api/orders/&lt;id&gt;/pay</code><span class="who">Login</span><span class="desc">Buat transaksi Tripay, dapat pay_code / qr_url / checkout_url</span></li>
+      <li><span class="m get">GET</span><code>/api/orders/&lt;id&gt;/payment-status</code><span class="who">Login</span><span class="desc">Cek status transaksi Tripay, sinkronkan pesanan</span></li>
+      <li><span class="m post">POST</span><code>/api/webhooks/tripay</code><span class="who">Webhook</span><span class="desc">Notifikasi Tripay, verifikasi signature HMAC-SHA256</span></li>
+    </ul>
+    <h3>Admin</h3>
+    <ul class="eps">
+      <li><span class="m get">GET</span><code>/api/admin/orders</code><span class="who">Admin</span><span class="desc">Semua pesanan</span></li>
+      <li><span class="m put">PUT</span><code>/api/admin/orders/&lt;id&gt;</code><span class="who">Admin</span><span class="desc">Ubah status pesanan</span></li>
+      <li><span class="m get">GET</span><code>/api/admin/audit-logs</code><span class="who">Admin</span><span class="desc">Log aktivitas</span></li>
+      <li><span class="m get">GET</span><code>/api/admin/reports/sales</code><span class="who">Admin</span><span class="desc">Ringkasan penjualan (pendapatan, per status, terlaris, per hari)</span></li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Pembayaran Tripay</h2>
+    <h3>Untuk pembeli</h3>
+    <p>Setelah checkout, pilih metode bayar: QRIS, virtual account
+      (BCA, BRI, BNI, Mandiri, Permata), DANA, ShopeePay, Alfamart,
+      atau Indomaret. Ikuti instruksi yang tampil — pindai kode QR
+      untuk QRIS, atau salin kode bayar untuk VA/retail — lalu
+      selesaikan pembayaran sebelum batas waktu habis. Status pesanan
+      berubah otomatis menjadi dibayar begitu pembayaran terkonfirmasi;
+      kalau status belum berubah, tekan tombol "Cek status" di halaman
+      pesanan.</p>
+    <ul>
+      <li>Batas waktu bayar 30 menit sejak checkout (kunci stok),
+        kecuali BRIVA, Mandiri VA, Permata VA, dan Alfamart: 60
+        menit.</li>
+      <li>GoPay dan OVO tidak tersedia sebagai pilihan langsung —
+        pengguna OVO tetap bisa bayar lewat QRIS.</li>
+    </ul>
+    <h3>Untuk developer</h3>
+    <p>Alur: <code>POST /api/orders/&lt;id&gt;/pay</code> (login, pemilik
+      pesanan, body <code>{"method": "QRIS2"}</code>) membuat transaksi
+      Tripay dan mengembalikan <code>reference</code> +
+      <code>pay_code</code> (VA/retail), <code>qr_url</code> (QRIS), atau
+      <code>checkout_url</code> (DANA/ShopeePay) beserta
+      <code>instructions</code>. Status akhir pesanan ditentukan oleh
+      notifikasi webhook Tripay, bukan oleh klik di halaman. Tombol
+      "Cek status" memakai <code>GET /api/orders/&lt;id&gt;/payment-status</code>
+      yang menanyakan Tripay langsung bila webhook terlewat.</p>
+    <ul>
+      <li>Pemetaan status: <code>PAID</code> &rarr; dibayar;
+        <code>UNPAID</code> &rarr; tetap menunggu bayar;
+        <code>EXPIRED</code> &rarr; kedaluwarsa (stok kembali);
+        <code>FAILED</code>/<code>REFUND</code> &rarr; gagal
+        (stok kembali).</li>
+      <li>Notifikasi duplikat diabaikan (idempotent): pesanan yang sudah
+        final tidak berubah lagi, webhook tetap dibalas sukses.</li>
+      <li>Pesanan yang sudah kedaluwarsa sebelum notifikasi PAID tiba
+        tidak lagi bisa dibayar — pembayaran telat itu diabaikan dan
+        perlu rekonsiliasi manual di dashboard Tripay.</li>
+      <li>Channel yang dihapus: GoPay (ditolak Tripay live, 2026-12-01)
+        dan OVO (Tripay mewajibkan nomor HP pelanggan yang tidak kami
+        simpan, 2026-12-01).</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Aturan stok dan pembayaran</h2>
+    <ul>
+      <li>Checkout mengunci stok selama 30 menit (status menunggu bayar).</li>
+      <li>Bayar berhasil: stok berkurang permanen, status dibayar.</li>
+      <li>Bayar gagal atau kedaluwarsa: stok dikembalikan, status gagal / kedaluwarsa.</li>
+      <li>Login dibatasi: 5 kali gagal dalam 15 menit, lalu 429.</li>
+    </ul>
+  </section>
+</main>
+<footer><div class="wrap foot"><p class="foot-brand">TokoAPI <em>Store</em></p><p>Etalase demo: <a href="/toko/">tokoapi.meyzel.my.id/toko/</a> · Pembayaran Tripay Sandbox, bukan uang sungguhan.</p><p class="foot-by">Dibuat oleh Meyzel Jhofany Yuana</p></div></footer>
+</body>
+</html>
